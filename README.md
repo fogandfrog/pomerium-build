@@ -22,21 +22,21 @@ The image is public and can be pulled from GHCR without credentials. The initial
 ```yaml
 containers:
   - name: pomerium
-    image: ghcr.io/fogandfrog/pomerium:v0.34.1-build.2
+    image: ghcr.io/fogandfrog/pomerium:v0.34.2-build.4
     args: ["--config", "/pomerium/config.yaml"]
 ```
 
 Supply your own configuration and secrets using normal Pomerium deployment practices. The image contains no application-specific routes, domains, credentials or deployment automation. Its default entrypoint is `/bin/pomerium`.
 
-Versions use `<upstream-version>-build.<packaging-revision>`, for example `v0.34.1-build.2`. These revision tags are write-once. Pin production deployments to the **manifest digest** recorded in the successful build's summary, rather than to the `latest` convenience tag. Publishing a new image never deploys it to a cluster.
+Versions use `<upstream-version>-build.<packaging-revision>`, for example `v0.34.2-build.4`. These revision tags are write-once. Pin production deployments to the **manifest digest** recorded in the successful build's summary, rather than to the `latest` convenience tag. Publishing a new image never deploys it to a cluster.
 
-## Envoy admin connection leak backport
+## Envoy admin connection cleanup
 
-Build revision 4 backports the Envoy admin client cleanup from [upstream PR #7028](https://github.com/pomerium/pomerium/pull/7028) to v0.34.1. With Go 1.27, the readiness check's newly allocated HTTP transport retains an idle admin connection every 30 seconds. Over several days, the accumulated connections consume enough container memory to activate Envoy's overload protection. At 95% of the memory limit, Envoy stops accepting public connections while its readiness endpoint continues reporting healthy; the kernel does not OOM-kill the container because it remains below its hard limit.
+Pomerium v0.34.2 includes the Envoy admin client cleanup from [upstream PR #7028](https://github.com/pomerium/pomerium/pull/7028). The default source now uses that release without a local backport. The earlier v0.34.1-build.4 supplied the fix temporarily. Without the cleanup, Go 1.27 retains an idle admin connection from the readiness check's newly allocated HTTP transport every 30 seconds. Over several days, the accumulated connections consume enough container memory to activate Envoy's overload protection. At 95% of the memory limit, Envoy stops accepting public connections while its readiness endpoint continues reporting healthy; the kernel does not OOM-kill the container because it remains below its hard limit.
 
-The backport explicitly closes idle connections after readiness, dynamic extension status and drain requests. It preserves the existing memory limit and overload protection. The build runs a regression test against the actual readiness implementation with a chunked Envoy-style response, requiring all connections to close after repeated checks. This patch is temporary: before applying it, an ancestry gate refuses any selected upstream release containing the fix commit `281830c45247c964507a705edf532067c8e31151` and points to the removal checklist in [issue #10](https://github.com/fogandfrog/pomerium-build/issues/10). Unknown/shallow history fails closed; source checkouts fetch full history. Patch application also refuses mismatched or already patched source. Remove the backport deliberately when promoting the upstream-fixed release, and retain the regression test.
+Upstream explicitly closes idle connections after readiness, dynamic extension status and drain requests. The build retains the regression test against the actual readiness implementation with a chunked Envoy-style response, requiring all connections to close after repeated checks. The temporary patch and ancestry gate have been removed; source preparation preserves upstream's implementation. [Issue #10](https://github.com/fogandfrog/pomerium-build/issues/10) tracks replacing the backported image in active deployments.
 
-The 2026-11-23 Aritas incident confirmed 18,200 retained admin connections after six days, 95.76% cgroup memory saturation, active `stop_accepting_connections`, and zero cgroup OOM events. Restarting Pomerium restored the login redirect and reduced reported memory from 939 MiB to 61 MiB. Restarting is temporary recovery; deploy the backported image to prevent recurrence.
+The 2026-11-23 Aritas incident confirmed 18,200 retained admin connections after six days, 95.76% cgroup memory saturation, active `stop_accepting_connections`, and zero cgroup OOM events. Restarting Pomerium restored the login redirect and reduced reported memory from 939 MiB to 61 MiB. Restarting is temporary recovery; use an image containing the connection cleanup to prevent recurrence. Keep HTTP serving-listener liveness and readiness probes when upgrading.
 
 ## Build, tests and security
 

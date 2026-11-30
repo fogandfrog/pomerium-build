@@ -22,13 +22,13 @@ The image is public and can be pulled from GHCR without credentials. The initial
 ```yaml
 containers:
   - name: pomerium
-    image: ghcr.io/fogandfrog/pomerium:v0.34.2-build.4
+    image: ghcr.io/fogandfrog/pomerium:v0.34.2-build.1
     args: ["--config", "/pomerium/config.yaml"]
 ```
 
 Supply your own configuration and secrets using normal Pomerium deployment practices. The image contains no application-specific routes, domains, credentials or deployment automation. Its default entrypoint is `/bin/pomerium`.
 
-Versions use `<upstream-version>-build.<packaging-revision>`, for example `v0.34.2-build.4`. These revision tags are write-once. Pin production deployments to the **manifest digest** recorded in the successful build's summary, rather than to the `latest` convenience tag. Publishing a new image never deploys it to a cluster.
+Versions use `<upstream-version>-build.<packaging-revision>`, for example `v0.34.2-build.1`. Start the packaging revision at `1` for each new upstream version and increment it for packaging-only rebuilds of that version. These revision tags are write-once. Pin production deployments to the **manifest digest** recorded in the successful build's summary, rather than to the `latest` convenience tag. Publishing a new image never deploys it to a cluster.
 
 ## Envoy admin connection cleanup
 

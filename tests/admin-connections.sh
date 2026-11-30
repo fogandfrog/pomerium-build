@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run inside the offline Go container: compile the actual upstream functions
-# with only their address/server scaffolding, avoiding unrelated dependencies.
+# and transport constructor with only their address/server scaffolding,
+# avoiding unrelated dependencies.
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 upstream=${1:?Usage: admin-connections.sh UPSTREAM_DIRECTORY}
@@ -20,7 +21,13 @@ awk '
   /^func envoyAdminClient\(/ || /^func \(srv \*Server\) envoyReady\(/ {keep=1}
   keep {print}
   keep && /^}/ {keep=0}
-' "$upstream/pkg/envoy/envoy.go" | sed 's/netutil.InternalAddress/address/g' >> "$fixture/envoy.go"
+' "$upstream/pkg/envoy/envoy.go" | sed -e 's/netutil.InternalAddress/address/g' \
+    -e 's/httputil.NewTransport/newTransport/g' >> "$fixture/envoy.go"
+awk '
+  /^func NewTransport\(/ {keep=1}
+  keep {print}
+  keep && /^}/ {keep=0}
+' "$upstream/internal/httputil/transport.go" | sed 's/func NewTransport(/func newTransport(/' >> "$fixture/envoy.go"
 sed -e '/"github.com\/pomerium\/pomerium\/pkg\/netutil"/d' \
     -e 's/netutil.NewInternalAddressForTCP/NewInternalAddressForTCP/g' \
     "$ROOT/tests/admin-connections_test.go" > "$fixture/admin_test.go"

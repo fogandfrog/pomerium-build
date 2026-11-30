@@ -46,9 +46,8 @@ jobs:
           repository: pomerium/pomerium
           ref: ${{ steps.upstream.outputs.commit }}
           path: upstream
-          fetch-depth: 0
           persist-credentials: false
-      - name: Verify backported connection cleanup
+      - name: Verify upstream connection cleanup
         run: |
           scripts/prepare-source upstream '${{ steps.upstream.outputs.commit }}'
           docker run --rm --network none -v "$PWD:/work:ro" -w /work \

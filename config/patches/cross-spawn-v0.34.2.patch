@@ -1,3 +1,16 @@
+diff --git a/internal/acceptance/suites/mcp/upstream/package-lock.json b/internal/acceptance/suites/mcp/upstream/package-lock.json
+index 20a4e59..7f5bf92 100644
+--- a/internal/acceptance/suites/mcp/upstream/package-lock.json
++++ b/internal/acceptance/suites/mcp/upstream/package-lock.json
+@@ -246,5 +246,5 @@
+     "node_modules/cross-spawn": {
+-      "version": "7.0.6",
+-      "resolved": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.0.6.tgz",
+-      "integrity": "sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==",
++      "version": "7.1.2",
++      "resolved": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz",
++      "integrity": "sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==",
+       "license": "MIT",
 diff --git a/ui/package-lock.json b/ui/package-lock.json
 index 0012886..9cf525b 100644
 --- a/ui/package-lock.json

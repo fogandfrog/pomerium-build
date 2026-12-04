@@ -7,7 +7,7 @@ commit=${2:?Expected source commit is required}
 [[ $(git -C "$upstream" rev-parse HEAD) == "$commit" ]]
 cmp "$ROOT/LICENSE" "$upstream/LICENSE"
 test -f "$upstream/pkg/envoy/files/files_linux_amd64.go"
-# Backport the lockfile-only cross-spawn fix for the v0.34.2 source.
+# Backport the cross-spawn fix in the UI and acceptance fixture lockfiles.
 if [[ $commit == 85e8e7b85806924d41343fd5703ac9c491f95965 ]]; then
     patch="$ROOT/config/patches/cross-spawn-v0.34.2.patch"
     if ! git -C "$upstream" apply --reverse --check "$patch" 2>/dev/null; then

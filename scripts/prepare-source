@@ -7,6 +7,13 @@ commit=${2:?Expected source commit is required}
 [[ $(git -C "$upstream" rev-parse HEAD) == "$commit" ]]
 cmp "$ROOT/LICENSE" "$upstream/LICENSE"
 test -f "$upstream/pkg/envoy/files/files_linux_amd64.go"
+# Backport the lockfile-only cross-spawn fix for the v0.34.2 source.
+if [[ $commit == 85e8e7b85806924d41343fd5703ac9c491f95965 ]]; then
+    patch="$ROOT/config/patches/cross-spawn-v0.34.2.patch"
+    if ! git -C "$upstream" apply --reverse --check "$patch" 2>/dev/null; then
+        git -C "$upstream" apply "$patch"
+    fi
+fi
 # Upstream v0.34.2 includes the Envoy admin connection cleanup. Keep the
 # regression test against the selected source without modifying its behavior.
 cp "$ROOT/tests/admin-connections_test.go" "$upstream/pkg/envoy/independent_admin_connections_test.go"

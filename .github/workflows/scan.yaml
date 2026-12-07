@@ -1,7 +1,7 @@
 name: Security scan
 on:
   schedule:
-    - cron: '41 9 * * *' # Daily 09:41 UTC, after the release check.
+    - cron: '41 9 * * 1' # Weekly Monday 09:41 UTC, after the release check.
   workflow_dispatch:
 permissions:
   contents: read

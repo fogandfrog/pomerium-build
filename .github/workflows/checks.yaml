@@ -54,6 +54,17 @@ jobs:
             -e GOCACHE=/tmp/go-cache -e GOTOOLCHAIN=local \
             golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea \
             bash tests/admin-connections.sh /work/upstream
+      - name: Verify session decoder rejects embedded private keys
+        run: |
+          image=golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea
+          mkdir "$RUNNER_TEMP/go-mod"
+          # Fetch only this package's modules, then compile and test offline.
+          docker run --rm -v "$PWD/upstream:/work:ro" -v "$RUNNER_TEMP/go-mod:/go/pkg/mod" -w /work \
+            -e GOCACHE=/tmp/go-cache -e GOTOOLCHAIN=local -e GOFLAGS=-buildvcs=false "$image" \
+            go list -mod=readonly -deps -test ./internal/encoding/jws > /dev/null
+          docker run --rm --network none -v "$PWD/upstream:/work:ro" -v "$RUNNER_TEMP/go-mod:/go/pkg/mod:ro" -w /work \
+            -e GOCACHE=/tmp/go-cache -e GOTOOLCHAIN=local -e GOFLAGS=-buildvcs=false "$image" \
+            go test -mod=readonly -count=1 -v ./internal/encoding/jws
       - name: Test structured source resolution
         run: |
           docker run --rm --network none -v "$PWD:/work:ro" -w /work/tools \

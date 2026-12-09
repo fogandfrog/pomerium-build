@@ -22,7 +22,7 @@ The image is public and can be pulled from GHCR without credentials. The initial
 ```yaml
 containers:
   - name: pomerium
-    image: ghcr.io/fogandfrog/pomerium:v0.34.2-build.1
+    image: ghcr.io/fogandfrog/pomerium:v0.34.2-build.3
     args: ["--config", "/pomerium/config.yaml"]
 ```
 
@@ -37,6 +37,17 @@ Pomerium v0.34.2 includes the Envoy admin client cleanup from [upstream PR #7028
 Upstream explicitly closes idle connections after readiness, dynamic extension status and drain requests. The build retains the regression test against the actual readiness implementation with a chunked Envoy-style response, requiring all connections to close after repeated checks. The temporary patch and ancestry gate have been removed; source preparation preserves upstream's implementation. [Issue #10](https://github.com/fogandfrog/pomerium-build/issues/10) tracks replacing the backported image in active deployments.
 
 The 2026-11-23 Aritas incident confirmed 18,200 retained admin connections after six days, 95.76% cgroup memory saturation, active `stop_accepting_connections`, and zero cgroup OOM events. Restarting Pomerium restored the login redirect and reduced reported memory from 939 MiB to 61 MiB. Restarting is temporary recovery; use an image containing the connection cleanup to prevent recurrence. Keep HTTP serving-listener liveness and readiness probes when upgrading.
+
+## go-jose session token fix
+
+Pomerium v0.34.2 requires go-jose v3.0.5, which validates an RSA private key embedded in a token header before the token's signature is checked ([CVE-2026-116587](https://www.openadvisories.org/vuln/CVE-2026-116587), denial of service). Pomerium parses session tokens this way before authentication. go-jose merged a v3 fix in [go-jose#314](https://github.com/go-jose/go-jose/pull/314) without releasing it, so since v0.34.2-build.3 source preparation pins that exact commit in `go.mod` and `go.sum`. JWKs with RSA keys larger than 4096 bits are now rejected by go-jose v3.
+
+Preparation decides from the go-jose version in the selected source. It patches v3.0.5, leaves the source alone once Pomerium no longer requires v3, and stops for review on any other v3 version. A regression test checks Pomerium's session decoder in every build, whichever go-jose version it uses. Pomerium `main` moved to go-jose v4 in [pomerium#6969](https://github.com/pomerium/pomerium/pull/6969); remove the patch when a release includes it, and keep the test.
+
+**The pin does not fix two MEDIUM findings, although scanners stop reporting them** because their advisories cover only v3 versions up to 3.0.5:
+
+- [CVE-2026-116585](https://www.openadvisories.org/vuln/CVE-2026-116585), a panic when decrypting CBC-HMAC content. Pomerium's own v0.34.2 code does not decrypt JWEs with go-jose.
+- [CVE-2026-116586](https://www.openadvisories.org/vuln/CVE-2026-116586), a crash on deeply nested JSON. Pomerium limits request headers to 128 KiB, which we estimate is too small to exhaust the Go stack; this has not been tested.
 
 ## Build, tests and security
 

@@ -30,7 +30,7 @@ ARG ENVOY_TIMESTAMP
 # official Envoy binary, replace a dependency, or alter a license stamp.
 RUN --network=none go run -mod=readonly ./independent-build/embed-envoy \
     pkg/envoy/files/envoy-linux-amd64 "$ENVOY_COMMIT" "$ENVOY_TIMESTAMP"
-RUN --network=none go test ./internal/version ./internal/analytics ./pkg/envoy/files
+RUN --network=none go test ./internal/version ./internal/analytics ./internal/encoding/jws ./pkg/envoy/files
 RUN --network=none go test ./pkg/envoy -run '^TestIndependentAdminConnectionsReleased$' -count=1
 ARG POMERIUM_VERSION
 ARG POMERIUM_COMMIT
@@ -47,7 +47,7 @@ RUN mkdir -p /out/notices/go /out/notices/runtime \
     \( -iname '*license*' -o -iname '*licence*' -o -iname '*notice*' -o -iname 'copying*' -o -iname 'copyright*' -o -name AUTHORS -o -name PATENTS \) \
     -exec cp --parents '{}' /out/notices/go/ \;
 
-FROM gcr.io/distroless/base-nossl-debian13:latest@sha256:ca1c7e6a875e59345ae6ff182a1e0930f0ca1ffef23a9b830f8823ab348ad5dd
+FROM gcr.io/distroless/base-nossl-debian13:latest@sha256:aab9cf53da97798026be648b5437aedac7ea65ef03cdc43b2a5f362e07f4f603
 ENV AUTOCERT_DIR=/data/autocert \
     OTEL_TRACES_EXPORTER=none \
     DO_NOT_TRACK=1 \

@@ -60,10 +60,10 @@ jobs:
           mkdir "$RUNNER_TEMP/go-mod"
           # Fetch only this package's modules, then compile and test offline.
           docker run --rm -v "$PWD/upstream:/work:ro" -v "$RUNNER_TEMP/go-mod:/go/pkg/mod" -w /work \
-            -e GOCACHE=/tmp/go-cache -e GOTOOLCHAIN=local "$image" \
+            -e GOCACHE=/tmp/go-cache -e GOTOOLCHAIN=local -e GOFLAGS=-buildvcs=false "$image" \
             go list -mod=readonly -deps -test ./internal/encoding/jws > /dev/null
           docker run --rm --network none -v "$PWD/upstream:/work:ro" -v "$RUNNER_TEMP/go-mod:/go/pkg/mod:ro" -w /work \
-            -e GOCACHE=/tmp/go-cache -e GOTOOLCHAIN=local "$image" \
+            -e GOCACHE=/tmp/go-cache -e GOTOOLCHAIN=local -e GOFLAGS=-buildvcs=false "$image" \
             go test -mod=readonly -count=1 -v ./internal/encoding/jws
       - name: Test structured source resolution
         run: |

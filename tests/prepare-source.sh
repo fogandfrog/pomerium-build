@@ -3,16 +3,18 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 fixture=$(mktemp -d)
 trap 'rm -rf "$fixture"' EXIT
-mkdir -p "$fixture/bin" "$fixture/upstream/internal/analytics" "$fixture/upstream/pkg/envoy/files"
+real_git=$(command -v git)
+mkdir -p "$fixture/bin" "$fixture/upstream/internal/analytics" "$fixture/upstream/internal/encoding/jws" "$fixture/upstream/pkg/envoy/files"
 cat > "$fixture/bin/git" <<'MOCK'
 #!/usr/bin/env bash
 case "${3:-}" in
   rev-parse) printf '%040d\n' 1 ;;
+  apply) exec "$REAL_GIT" "$@" ;;
   *) exit 2 ;;
 esac
 MOCK
 chmod +x "$fixture/bin/git"
-export PATH="$fixture/bin:$PATH"
+export REAL_GIT="$real_git" PATH="$fixture/bin:$PATH"
 cp "$ROOT/LICENSE" "$fixture/upstream/LICENSE"
 touch "$fixture/upstream/pkg/envoy/files/files_linux_amd64.go"
 printf 'module fixture\n' > "$fixture/upstream/go.mod"
@@ -27,13 +29,43 @@ cp "$fixture/upstream/pkg/envoy/dynamic_extensions.go" "$fixture/dynamic_extensi
 test -f "$fixture/upstream/internal/analytics/independent_source_build_test.go"
 test -f "$fixture/upstream/independent-build/embed-envoy/main.go"
 test -f "$fixture/upstream/pkg/envoy/independent_admin_connections_test.go"
-# Repeated preparation is safe now that no source patch is applied.
+test -f "$fixture/upstream/internal/encoding/jws/independent_session_decoder_test.go"
+# Repeated preparation is safe, and a source without go-jose v3 is not patched.
 "$ROOT/scripts/prepare-source" "$fixture/upstream" "$commit"
 cmp "$fixture/envoy.go" "$fixture/upstream/pkg/envoy/envoy.go"
 cmp "$fixture/dynamic_extensions.go" "$fixture/upstream/pkg/envoy/dynamic_extensions.go"
 test "$(cat "$fixture/upstream/go.mod")" = 'module fixture'
+# The go-jose pin applies to the vulnerable version only, whatever the commit
+# and neighboring requirements; repeating it is a no-op.
+jose=github.com/go-jose/go-jose/v3
+fixed=v3.0.6-0.20261030183946-0e502b87c7aa
+write_modules() {
+    printf 'module fixture\n\nrequire (\n\texample.com/a v1.0.0\n\t%s %s\n\texample.com/b v1.0.0\n)\n' "$jose" "$1" > "$fixture/upstream/go.mod"
+    { echo 'example.com/a v1.0.0 h1:a='; sed -n 's/^-\(github.com.*\)/\1/p' "$ROOT/config/patches/go-jose-v3.patch"; echo 'example.com/b v1.0.0 h1:b='; } > "$fixture/upstream/go.sum"
+}
+write_modules v3.0.5
+"$ROOT/scripts/prepare-source" "$fixture/upstream" "$commit"
+"$ROOT/scripts/prepare-source" "$fixture/upstream" "$commit"
+grep -Fxq "$(printf '\t%s %s' "$jose" "$fixed")" "$fixture/upstream/go.mod"
+test "$(grep -Fc "$jose $fixed" "$fixture/upstream/go.sum")" = 2
+if grep -Fq "$jose v3.0.5" "$fixture/upstream/go.mod" "$fixture/upstream/go.sum"; then echo 'Vulnerable go-jose must be replaced' >&2; exit 1; fi
+# Never override another v3 version, a replacement, or unexpected checksums.
+reject_modules() {
+    cp "$fixture/upstream/go.mod" "$fixture/go.mod"
+    if "$ROOT/scripts/prepare-source" "$fixture/upstream" "$commit" >/dev/null 2>&1; then echo "$1 must fail" >&2; exit 1; fi
+    cmp "$fixture/go.mod" "$fixture/upstream/go.mod"
+}
+write_modules v3.0.6
+reject_modules 'Unreviewed go-jose version'
+write_modules v3.0.5
+printf 'replace %s => example.com/fork v1.0.0\n' "$jose" >> "$fixture/upstream/go.mod"
+reject_modules 'go-jose replacement'
+write_modules v3.0.5
+sed -i 's/h1:BLLJ/h1:XXXX/' "$fixture/upstream/go.sum"
+reject_modules 'Unexpected go-jose checksum'
+printf 'module fixture\n' > "$fixture/upstream/go.mod"
 printf 'restricted license\n' > "$fixture/upstream/LICENSE"
 if "$ROOT/scripts/prepare-source" "$fixture/upstream" "$commit" >/dev/null 2>&1; then echo 'License change must fail' >&2; exit 1; fi
 cp "$ROOT/LICENSE" "$fixture/upstream/LICENSE"
 if "$ROOT/scripts/prepare-source" "$fixture/upstream" bad-commit >/dev/null 2>&1; then echo 'Checkout mismatch must fail' >&2; exit 1; fi
-echo 'Preparation passed: upstream source and module untouched; license and checkout mismatches rejected'
+echo 'Preparation passed: upstream source untouched beyond the go-jose pin; unreviewed go-jose, license and checkout mismatches rejected'

@@ -14,10 +14,29 @@ if [[ $commit == 85e8e7b85806924d41343fd5703ac9c491f95965 ]]; then
         git -C "$upstream" apply "$patch"
     fi
 fi
+# Pin go-jose's unreleased v3 backport of the RSA JWK denial-of-service fix
+# (CVE-2026-116587, go-jose/go-jose#314). Decide from the required version, not
+# the Pomerium commit, so a new release never silently builds without it. Skip
+# once upstream drops v3; stop on any other version instead of overriding it.
+# Delete this block and its patch when a Pomerium release ships go-jose v4; keep
+# tests/session-decoder_test.go, which checks whichever version is selected.
+jose_patch="$ROOT/config/patches/go-jose-v3.patch"
+jose_version=$(awk '
+    { sub(/\/\/.*/, ""); sub(/^[ \t]*(require|replace|exclude)[ \t]+/, "") }
+    $1 == "github.com/go-jose/go-jose/v3" { print $2 }
+' "$upstream/go.mod")
+case $jose_version in
+    '') ;;
+    v3.0.5) git -C "$upstream" apply --unidiff-zero "$jose_patch" ;;
+    v3.0.6-0.20261030183946-0e502b87c7aa)
+        git -C "$upstream" apply --unidiff-zero --reverse --check "$jose_patch" ;;
+    *) printf 'Unreviewed go-jose v3 requirement: %s\n' "$jose_version" >&2; exit 1 ;;
+esac
 # Upstream v0.34.2 includes the Envoy admin connection cleanup. Keep the
 # regression test against the selected source without modifying its behavior.
 cp "$ROOT/tests/admin-connections_test.go" "$upstream/pkg/envoy/independent_admin_connections_test.go"
 cp "$ROOT/tests/source-build_test.go" "$upstream/internal/analytics/independent_source_build_test.go"
+cp "$ROOT/tests/session-decoder_test.go" "$upstream/internal/encoding/jws/independent_session_decoder_test.go"
 mkdir -p "$upstream/build-notices" "$upstream/independent-build/embed-envoy"
 cp "$ROOT/NOTICE" "$upstream/build-notices/NOTICE"
 cp "$ROOT/tools/embed-envoy/main.go" "$upstream/independent-build/embed-envoy/main.go"

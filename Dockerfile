@@ -2,6 +2,9 @@
 # The workflow supplies a verified digest. Without it, the required Envoy COPY
 # fails against scratch rather than downloading an unreviewed fallback image.
 ARG ENVOY_IMAGE=scratch
+# The workflow also supplies the digest-pinned Go image selected for the source
+# (scripts/select-go-image). Without it the build stage has no toolchain.
+ARG GO_IMAGE=scratch
 FROM ${ENVOY_IMAGE} AS envoy
 # Source is checked out separately at the resolved upstream commit. No official
 # Pomerium Core binary/image is used. Retain upstream build metadata for Trivy.
@@ -15,7 +18,7 @@ RUN mkdir -p /notices && find node_modules -type f \
     \( -iname '*license*' -o -iname '*licence*' -o -iname '*notice*' -o -iname 'copying*' -o -iname 'copyright*' -o -iname 'ofl*' -o -name package.json \) \
     -exec cp --parents '{}' /notices/ \;
 
-FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS build
+FROM ${GO_IMAGE} AS build
 WORKDIR /build
 RUN apt-get update && apt-get upgrade -y --with-new-pkgs \
     && apt-get install -y --no-install-recommends zip && rm -rf /var/lib/apt/lists/*

@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Select the official Go image for an upstream source: the newest patch release
+# of the Go minor version its go.work (or go.mod) declares, pinned by digest.
+# The go line is a minimum; the newest patch carries the standard library's
+# security fixes. Never switch minor versions, and stop rather than guess.
+set -euo pipefail
+upstream=${1:?Usage: select-go-image UPSTREAM_DIRECTORY}
+file=$upstream/go.work
+[[ -f $file ]] || file=$upstream/go.mod
+required=$(awk '$1 == "go" && NF == 2 { print $2; exit }' "$file")
+if ! [[ $required =~ ^(1\.[0-9]+)(\.([0-9]+))?$ ]]; then
+    printf 'Unsupported go directive in %s: %s\n' "$file" "${required:-none}" >&2
+    exit 1
+fi
+minor=${BASH_REMATCH[1]}
+minimum=${BASH_REMATCH[3]:-0}
+# go.dev lists the newest patch of each supported minor version only.
+releases=$(curl -fsS --retry 3 'https://go.dev/dl/?mode=json')
+newest=$(jq -r --arg prefix "go$minor." \
+    '.[] | select(.stable and (.version | startswith($prefix))) | .version' <<< "$releases")
+pattern="^go${minor/./\\.}\\.([0-9]+)$"
+if ! [[ $newest =~ $pattern ]]; then
+    printf 'Go %s is not a supported release line on go.dev\n' "$minor" >&2
+    exit 1
+fi
+newest_patch=${BASH_REMATCH[1]}
+# Docker Hub can lag a new release by hours; fall back to the newest published
+# patch that still meets the source's minimum.
+image=
+for (( patch = newest_patch; patch >= minimum; patch-- )); do
+    tag="golang:$minor.$patch-bookworm"
+    if digest=$(docker buildx imagetools inspect "$tag" --format '{{.Manifest.Digest}}' 2>&1); then
+        [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]] || { printf '%s\n' "$digest" >&2; exit 1; }
+        image="$tag@$digest"
+        break
+    elif ! grep -Eiq 'manifest unknown|not found|NAME_UNKNOWN|MANIFEST_UNKNOWN' <<< "$digest"; then
+        printf '%s\n' "$digest" >&2
+        exit 1
+    fi
+done
+if [[ -z $image ]]; then
+    printf 'No golang:%s.x-bookworm image is published at or above go %s\n' "$minor" "$required" >&2
+    exit 1
+fi
+printf '%s\n' "$image"
+if [[ -n ${GITHUB_OUTPUT:-} ]]; then
+    printf 'image=%s\n' "$image" >> "$GITHUB_OUTPUT"
+fi

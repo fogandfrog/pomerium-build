@@ -63,6 +63,7 @@ jobs:
       POMERIUM_VERSION: ${{ needs.resolve.outputs.version }}
       POMERIUM_COMMIT: ${{ needs.resolve.outputs.commit }}
       IMAGE_TAG: ${{ needs.resolve.outputs.tag }}
+      GO_IMAGE: ${{ needs.envoy.outputs.go_image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Checkout pinned upstream source
@@ -77,6 +78,9 @@ jobs:
           set -euo pipefail
           mkdir reports
           scripts/prepare-source upstream "$POMERIUM_COMMIT"
+          # The Envoy job selected the Go image for this source; build with the same one.
+          [[ $GO_IMAGE =~ ^golang:1\.[0-9]+\.[0-9]+-bookworm@sha256:[a-f0-9]{64}$ ]]
+          printf '%s\n' "$GO_IMAGE" > reports/go-image.txt
       - name: Install Trivy
         uses: taiki-e/install-action@5488ac5a951645ce95062214902ac4b6bc1a1037 # v2.87.32
         with:
@@ -106,6 +110,7 @@ jobs:
           build-args: |
             POMERIUM_VERSION=${{ env.POMERIUM_VERSION }}
             POMERIUM_COMMIT=${{ env.POMERIUM_COMMIT }}
+            GO_IMAGE=${{ env.GO_IMAGE }}
             ENVOY_IMAGE=${{ needs.envoy.outputs.image }}
             ENVOY_COMMIT=${{ needs.envoy.outputs.commit }}
             ENVOY_TIMESTAMP=${{ needs.envoy.outputs.timestamp }}

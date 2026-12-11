@@ -12,6 +12,8 @@ on:
         value: ${{ jobs.envoy.outputs.commit }}
       timestamp:
         value: ${{ jobs.envoy.outputs.timestamp }}
+      go_image:
+        value: ${{ jobs.envoy.outputs.go_image }}
 permissions:
   contents: read
   packages: write
@@ -23,8 +25,8 @@ jobs:
       image: ${{ steps.publish.outputs.image }}
       commit: ${{ steps.plan.outputs.commit }}
       timestamp: ${{ steps.source.outputs.timestamp }}
+      go_image: ${{ steps.go.outputs.image }}
     env:
-      GO_IMAGE: golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f
       IMAGE: ghcr.io/fogandfrog/pomerium
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -34,11 +36,18 @@ jobs:
           ref: ${{ inputs.pomerium_commit }}
           path: upstream
           persist-credentials: false
+      - name: Select the newest Go patch for the version the source declares
+        id: go
+        run: |
+          set -euo pipefail
+          mkdir reports
+          image=$(scripts/select-go-image upstream)
+          printf '%s\n' "$image" > reports/go-image.txt
+          echo "GO_IMAGE=$image" >> "$GITHUB_ENV"
       - name: Resolve the selected Go module and verified source origin
         id: plan
         run: |
           set -euo pipefail
-          mkdir reports
           cmp LICENSE upstream/LICENSE
           docker run --rm -v "$PWD:/work:ro" -w /work/tools \
             -e GOCACHE=/tmp/go-cache -e GOMODCACHE=/tmp/go-mod -e GOTOOLCHAIN=local \

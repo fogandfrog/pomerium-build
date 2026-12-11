@@ -57,6 +57,12 @@ The vulnerability gate blocks CISA KEV matches, EPSS scores of at least 0.10, an
 
 Each build retains its version/license output, raw and enriched vulnerability reports, SBOM and published digest in the `pomerium-build-evidence` Actions artifact. Envoy module/origin metadata, evaluated Bazel dependencies and its license check are retained separately in `envoy-build-evidence`. Dependency license and notice files available in the source trees are bundled under `/usr/share/licenses/pomerium-build` in the image; upstream Core's license also remains at `/pomerium/LICENSE`.
 
+## Go toolchain
+
+The Go image is not pinned in this repository. Each build selects it for the Pomerium source it builds: the official `golang:<version>-bookworm` image for the newest patch release of the Go minor version declared by the `go` line in upstream's `go.work`. That line is only a minimum, and the newest patch carries the standard library's security fixes, which the vulnerability gate would otherwise block on. [`scripts/select-go-image`](scripts/select-go-image) reads the supported releases from go.dev and resolves the tag to its digest. The Envoy job selects the image once, and the Core build uses the same digest. Both build summaries and evidence artifacts record it. Go steps run with `GOTOOLCHAIN=local`, so Go never downloads a different toolchain.
+
+Selection never moves to another Go minor version. It stops for review when the source declares a minor version go.dev no longer supports, a prerelease, or no `go` line. It also stops when no image at or above that line is published. Docker Hub can publish an image hours after a Go release; until then, the previous patch is used if it meets the minimum. The image digest is chosen at build time, not reviewed in a commit. The build stage also runs `apt-get upgrade` at build time, so a pinned digest never fixed its Debian packages either.
+
 ## Automatic upstream release checks
 
 A scheduled workflow runs **daily at 09:17 UTC**. It resolves the latest non-draft, non-prerelease Pomerium release to a commit, checks whether its packaging revision already exists, and builds/publishes only a new revision. It does not rebuild or overwrite an existing tag. Security rescanning runs daily at 09:41 UTC.

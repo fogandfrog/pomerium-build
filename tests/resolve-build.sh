@@ -29,8 +29,17 @@ export SCENARIO=absent
 SCENARIO=exists
 [[ $("$ROOT/scripts/resolve-build" pinned | jq -r .build) == false ]]
 SCENARIO=new
-[[ $("$ROOT/scripts/resolve-build" latest | jq -r .tag) == "v0.35.0-build.$BUILD_REVISION" ]]
+[[ $("$ROOT/scripts/resolve-build" latest | jq -r .tag) == v0.35.0-build.1 ]]
+# The packaging revision applies to the pinned version only; another release
+# starts at build.1 whatever the configured revision.
+mkdir -p "$fixture/root/scripts" "$fixture/root/config"
+cp "$ROOT/scripts/resolve-build" "$fixture/root/scripts/"
+printf 'PINNED_POMERIUM_VERSION=%s\nPINNED_POMERIUM_COMMIT=%040d\nBUILD_REVISION=7\n' v0.35.0 2 > "$fixture/root/config/source.env"
+[[ $("$fixture/root/scripts/resolve-build" latest | jq -r .tag) == v0.35.0-build.7 ]]
+[[ $("$fixture/root/scripts/resolve-build" pinned | jq -r .tag) == v0.35.0-build.7 ]]
+sed -i 's/^PINNED_POMERIUM_VERSION=.*/PINNED_POMERIUM_VERSION=v0.34.9/' "$fixture/root/config/source.env"
+[[ $("$fixture/root/scripts/resolve-build" latest | jq -r .tag) == v0.35.0-build.1 ]]
 SCENARIO=denied
 if "$ROOT/scripts/resolve-build" pinned >/dev/null 2>&1; then echo 'Denied registry access must fail closed' >&2; exit 1; fi
 if "$ROOT/scripts/resolve-build" invalid >/dev/null 2>&1; then exit 1; fi
-echo 'Release resolver passed: first publication, idempotence, new release, denied registry and invalid mode'
+echo 'Release resolver passed: first publication, idempotence, new release revision, denied registry and invalid mode'

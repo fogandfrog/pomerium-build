@@ -7,13 +7,32 @@ commit=${2:?Expected source commit is required}
 [[ $(git -C "$upstream" rev-parse HEAD) == "$commit" ]]
 cmp "$ROOT/LICENSE" "$upstream/LICENSE"
 test -f "$upstream/pkg/envoy/files/files_linux_amd64.go"
-# Backport the cross-spawn fix in the UI and acceptance fixture lockfiles.
-if [[ $commit == 85e8e7b85806924d41343fd5703ac9c491f95965 ]]; then
-    patch="$ROOT/config/patches/cross-spawn-v0.34.2.patch"
-    if ! git -C "$upstream" apply --reverse --check "$patch" 2>/dev/null; then
-        git -C "$upstream" apply "$patch"
+# Backport cross-spawn 7.1.2 (CVE-2026-137199) into the UI and MCP acceptance
+# lockfiles. Decide from the locked version, not the Pomerium commit, so a new
+# release never silently builds without it: patch 7.0.6, accept 7.1.2 or later,
+# and stop on any other version. Delete this block and its patch once a Pomerium
+# release locks 7.1.2 or later in both files.
+spawn_patch="$ROOT/config/patches/cross-spawn.patch"
+spawn_versions() {
+    jq -r '.packages // {} | to_entries[]
+        | select(.key | test("(^|/)node_modules/cross-spawn$")) | .value.version' "$1"
+}
+for lock in ui/package-lock.json internal/acceptance/suites/mcp/upstream/package-lock.json; do
+    [[ -f $upstream/$lock ]] || continue
+    versions=$(spawn_versions "$upstream/$lock")
+    if grep -Fxq 7.0.6 <<< "$versions"; then
+        git -C "$upstream" apply --include="$lock" "$spawn_patch"
+        versions=$(spawn_versions "$upstream/$lock")
     fi
-fi
+    while read -r version; do
+        [[ -n $version ]] || continue
+        if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+            || [[ $(printf '%s\n' 7.1.2 "$version" | sort -V | head -n1) != 7.1.2 ]]; then
+            printf 'Unreviewed cross-spawn %s in %s\n' "$version" "$lock" >&2
+            exit 1
+        fi
+    done <<< "$versions"
+done
 # Pin go-jose's unreleased v3 backport of the RSA JWK denial-of-service fix
 # (CVE-2026-116587, go-jose/go-jose#314). Decide from the required version, not
 # the Pomerium commit, so a new release never silently builds without it. Skip

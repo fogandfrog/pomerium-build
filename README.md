@@ -22,7 +22,7 @@ The image is public and can be pulled from GHCR without credentials. The initial
 ```yaml
 containers:
   - name: pomerium
-    image: ghcr.io/fogandfrog/pomerium:v0.34.3-build.1
+    image: ghcr.io/fogandfrog/pomerium:v0.34.3-build.2
     args: ["--config", "/pomerium/config.yaml"]
 ```
 

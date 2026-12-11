@@ -22,13 +22,13 @@ The image is public and can be pulled from GHCR without credentials. The initial
 ```yaml
 containers:
   - name: pomerium
-    image: ghcr.io/fogandfrog/pomerium:v0.34.2-build.3
+    image: ghcr.io/fogandfrog/pomerium:v0.34.3-build.1
     args: ["--config", "/pomerium/config.yaml"]
 ```
 
 Supply your own configuration and secrets using normal Pomerium deployment practices. The image contains no application-specific routes, domains, credentials or deployment automation. Its default entrypoint is `/bin/pomerium`.
 
-Versions use `<upstream-version>-build.<packaging-revision>`, for example `v0.34.2-build.1`. Start the packaging revision at `1` for each new upstream version and increment it for packaging-only rebuilds of that version. These revision tags are write-once. Pin production deployments to the **manifest digest** recorded in the successful build's summary, rather than to the `latest` convenience tag. Publishing a new image never deploys it to a cluster.
+Versions use `<upstream-version>-build.<packaging-revision>`, for example `v0.34.2-build.1`. Start the packaging revision at `1` for each new upstream version and increment it for packaging-only rebuilds of that version. A newer release built by the daily schedule before it is pinned always starts at `build.1`. These revision tags are write-once. Pin production deployments to the **manifest digest** recorded in the successful build's summary, rather than to the `latest` convenience tag. Publishing a new image never deploys it to a cluster.
 
 ## Envoy admin connection cleanup
 
@@ -40,7 +40,7 @@ The 2026-11-23 Aritas incident confirmed 18,200 retained admin connections after
 
 ## go-jose session token fix
 
-Pomerium v0.34.2 requires go-jose v3.0.5, which validates an RSA private key embedded in a token header before the token's signature is checked ([CVE-2026-116587](https://www.openadvisories.org/vuln/CVE-2026-116587), denial of service). Pomerium parses session tokens this way before authentication. go-jose merged a v3 fix in [go-jose#314](https://github.com/go-jose/go-jose/pull/314) without releasing it, so since v0.34.2-build.3 source preparation pins that exact commit in `go.mod` and `go.sum`. JWKs with RSA keys larger than 4096 bits are now rejected by go-jose v3.
+Pomerium v0.34.2 and v0.34.3 require go-jose v3.0.5, which validates an RSA private key embedded in a token header before the token's signature is checked ([CVE-2026-116587](https://www.openadvisories.org/vuln/CVE-2026-116587), denial of service). Pomerium parses session tokens this way before authentication. go-jose merged a v3 fix in [go-jose#314](https://github.com/go-jose/go-jose/pull/314) without releasing it, so since v0.34.2-build.3 source preparation pins that exact commit in `go.mod` and `go.sum`. JWKs with RSA keys larger than 4096 bits are now rejected by go-jose v3.
 
 Preparation decides from the go-jose version in the selected source. It patches v3.0.5, leaves the source alone once Pomerium no longer requires v3, and stops for review on any other v3 version. A regression test checks Pomerium's session decoder in every build, whichever go-jose version it uses. Pomerium `main` moved to go-jose v4 in [pomerium#6969](https://github.com/pomerium/pomerium/pull/6969); remove the patch when a release includes it, and keep the test.
 
@@ -63,7 +63,7 @@ A scheduled workflow runs **daily at 09:17 UTC**. It resolves the latest non-dra
 
 Automatic publication is conditional on the same licensing, compatibility, tests and vulnerability gates as a manual build. In particular, a release that changes the source license or uses an unsupported dependency declaration stops for maintenance review. The workflow will not silently substitute an old runtime for a new one or distribute a newly restricted binary. A stopped build is visible in Actions; it is not a successful upgrade.
 
-To run manually, select **Build → Run workflow** on `main`, then choose `pinned` for the reviewed default or `latest` for the latest stable release. `config/source.env` records the default source and packaging revision. Increment `BUILD_REVISION` to publish packaging changes for an existing upstream version. Changes to the build pipeline go through a PR and static/behavioral checks.
+To run manually, select **Build → Run workflow** on `main`, then choose `pinned` for the reviewed default or `latest` for the latest stable release. `config/source.env` records the default source and its packaging revision. Increment `BUILD_REVISION` to publish packaging changes for the pinned upstream version; to change the packaging of a newer release, pin it first. Changes to the build pipeline go through a PR and static/behavioral checks.
 
 ## Telemetry defaults
 

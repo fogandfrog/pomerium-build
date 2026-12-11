@@ -64,8 +64,50 @@ write_modules v3.0.5
 sed -i 's/h1:BLLJ/h1:XXXX/' "$fixture/upstream/go.sum"
 reject_modules 'Unexpected go-jose checksum'
 printf 'module fixture\n' > "$fixture/upstream/go.mod"
+# The cross-spawn backport applies to 7.0.6 only, per lockfile, whatever the
+# commit; repeating it is a no-op, later versions are left alone, and any other
+# version stops.
+spawn_patch="$ROOT/config/patches/cross-spawn.patch"
+ui_lock=ui/package-lock.json
+mcp_lock=internal/acceptance/suites/mcp/upstream/package-lock.json
+vulnerable=$(sed -n 's/^-      "integrity": "\(.*\)",$/\1/p' "$spawn_patch" | head -n1)
+fixed=$(sed -n 's/^+      "integrity": "\(.*\)",$/\1/p' "$spawn_patch" | head -n1)
+write_lock() { # LOCKFILE VERSION INTEGRITY: the hunk's context differs per file.
+    local next='"license": "MIT",'
+    if [[ $1 == "$ui_lock" ]]; then next='"dev": true,'; fi
+    mkdir -p "$(dirname "$fixture/upstream/$1")"
+    printf '{\n  "packages": {\n    "node_modules/cross-spawn": {\n      "version": "%s",\n      "resolved": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-%s.tgz",\n      "integrity": "%s",\n      %s\n      "engines": {}\n    }\n  }\n}\n' \
+        "$2" "$2" "$3" "$next" > "$fixture/upstream/$1"
+}
+locked() { jq -r '.packages["node_modules/cross-spawn"] | "\(.version) \(.integrity)"' "$fixture/upstream/$1"; }
+write_lock "$ui_lock" 7.0.6 "$vulnerable"
+write_lock "$mcp_lock" 7.0.6 "$vulnerable"
+"$ROOT/scripts/prepare-source" "$fixture/upstream" "$commit"
+"$ROOT/scripts/prepare-source" "$fixture/upstream" "$commit"
+test "$(locked "$ui_lock")" = "7.1.2 $fixed"
+test "$(locked "$mcp_lock")" = "7.1.2 $fixed"
+write_lock "$ui_lock" 7.1.3 sha512-later
+write_lock "$mcp_lock" 7.0.6 "$vulnerable"
+cp "$fixture/upstream/$ui_lock" "$fixture/ui-lock.json"
+"$ROOT/scripts/prepare-source" "$fixture/upstream" "$commit"
+cmp "$fixture/ui-lock.json" "$fixture/upstream/$ui_lock"
+test "$(locked "$mcp_lock")" = "7.1.2 $fixed"
+reject_lock() {
+    cp "$fixture/upstream/$ui_lock" "$fixture/ui-lock.json"
+    if "$ROOT/scripts/prepare-source" "$fixture/upstream" "$commit" >/dev/null 2>&1; then echo "$1 must fail" >&2; exit 1; fi
+    cmp "$fixture/ui-lock.json" "$fixture/upstream/$ui_lock"
+}
+write_lock "$ui_lock" 7.0.5 sha512-older
+reject_lock 'Unreviewed cross-spawn version'
+write_lock "$ui_lock" 7.0.6 sha512-unexpected
+reject_lock 'Unexpected cross-spawn checksum'
+write_lock "$ui_lock" 7.1.2 "$fixed"
+jq '.packages["node_modules/eslint/node_modules/cross-spawn"] = {version: "7.0.5"}' "$fixture/upstream/$ui_lock" > "$fixture/nested.json"
+mv "$fixture/nested.json" "$fixture/upstream/$ui_lock"
+reject_lock 'Nested unreviewed cross-spawn version'
+rm -r "$fixture/upstream/ui" "$fixture/upstream/internal/acceptance"
 printf 'restricted license\n' > "$fixture/upstream/LICENSE"
 if "$ROOT/scripts/prepare-source" "$fixture/upstream" "$commit" >/dev/null 2>&1; then echo 'License change must fail' >&2; exit 1; fi
 cp "$ROOT/LICENSE" "$fixture/upstream/LICENSE"
 if "$ROOT/scripts/prepare-source" "$fixture/upstream" bad-commit >/dev/null 2>&1; then echo 'Checkout mismatch must fail' >&2; exit 1; fi
-echo 'Preparation passed: upstream source untouched beyond the go-jose pin; unreviewed go-jose, license and checkout mismatches rejected'
+echo 'Preparation passed: upstream source untouched beyond the go-jose and cross-spawn pins; unreviewed go-jose and cross-spawn, license and checkout mismatches rejected'

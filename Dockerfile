@@ -8,10 +8,19 @@ ARG GO_IMAGE=scratch
 FROM ${ENVOY_IMAGE} AS envoy
 # Source is checked out separately at the resolved upstream commit. No official
 # Pomerium Core binary/image is used. Retain upstream build metadata for Trivy.
-FROM node:24.22.2-bookworm@sha256:8fa96264f302f58bbb13aa7339c541547b56975766ce956c875da149452a3e40 AS ui
+FROM node:24.22.2-bookworm@sha256:8fa96264f302f58bbb13aa7339c541547b56975766ce956c875da149452a3e40 AS ui-deps
 WORKDIR /build/ui
 COPY ui/package.json ui/package-lock.json ./
-RUN npm ci --ignore-scripts && npm audit --audit-level=critical
+RUN npm ci --ignore-scripts
+# Export the audit separately so Actions can distinguish findings from tool failures.
+RUN status=0; npm audit --audit-level=critical --json > /npm.json || status=$?; \
+    echo "$status" > /npm.status
+
+FROM scratch AS npm-report
+COPY --from=ui-deps /npm.json /npm.status /
+
+FROM ui-deps AS ui
+RUN test "$(cat /npm.status)" = 0
 COPY ui/ ./
 RUN --network=none npm run build
 RUN mkdir -p /notices && find node_modules -type f \

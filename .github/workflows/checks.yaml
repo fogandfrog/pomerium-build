@@ -34,6 +34,7 @@ jobs:
       - name: Exercise release detection and registry failures
         run: |
           tests/resolve-build.sh
+          tests/build-gate.sh
           tests/prepare-source.sh
           tests/select-go-image.sh
       - name: Read pinned upstream revision

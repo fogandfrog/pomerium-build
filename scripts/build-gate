@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Only a confirmed policy finding may defer publication. Tool errors stay fatal.
+set -euo pipefail
+
+case "$1" in
+  trivy)
+    report=$2
+    command=$3
+    shift 3
+    status=0
+    trivy "$command" --scanners vuln --severity CRITICAL --ignorefile /dev/null \
+      --format json --output "$report" --exit-code 42 "$@" || status=$?
+    case "$status" in
+      0) jq -e '(.ArtifactName | type == "string") and
+           all(.Results[]?.Vulnerabilities[]?; .Severity != "CRITICAL")' "$report" >/dev/null ;;
+      42) findings=$(jq -er '[.Results[]?.Vulnerabilities[]? | select(.Severity == "CRITICAL") |
+            "\(.PkgName) (\(.VulnerabilityID), CRITICAL)"] | unique | select(length > 0) | .[:20][]' "$report") ;;
+      *) exit "$status" ;;
+    esac
+    check="Trivy ($report)"
+    ;;
+  npm)
+    check="UI dependency audit"
+    status=$(<reports/npm.status)
+    # npm also exits 1 for registry errors. Require a matching audit report.
+    findings=$(jq -er --arg status "$status" '
+      select(.auditReportVersion == 2 and .error == null) |
+      .metadata.vulnerabilities.critical as $count |
+      [.vulnerabilities[] | select(.severity == "critical") | .name] as $names |
+      select($count == ($names | length)) |
+      if $count == 0 and $status == "0" then ""
+      elif $count > 0 and $status == "1" then $names[:20][] + " (critical)"
+      else error("Unexpected npm audit result") end' reports/npm.json)
+    ;;
+  image)
+    check="Pomerium image scan"
+    case "${2:-}" in
+      pass) ;;
+      fail) findings="See the vulnerability table in the job summary." ;;
+      *) echo "Missing or invalid image gate verdict" >&2; exit 1 ;;
+    esac
+    ;;
+  *) exit 1 ;;
+esac
+
+if [[ -z ${findings:-} ]]; then
+  echo 'gate=pass' >> "$GITHUB_OUTPUT"
+else
+  echo 'gate=deferred' >> "$GITHUB_OUTPUT"
+  echo "::warning::Publication deferred for $IMAGE_TAG by $check. See the job summary."
+  {
+    printf '### Publication deferred for %s\n\n' "$IMAGE_TAG"
+    printf '%s blocked publication. The next daily run will check the latest stable release again.\n\n' "$check"
+    printf '%s\n' "$findings" | sed 's/^/    /'
+  } >> "$GITHUB_STEP_SUMMARY"
+fi

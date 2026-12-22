@@ -6,6 +6,8 @@ on:
         required: true
         type: string
     outputs:
+      ready:
+        value: ${{ jobs.envoy.outputs.ready }}
       image:
         value: ${{ jobs.envoy.outputs.image }}
       commit:
@@ -22,11 +24,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     outputs:
+      ready: ${{ steps.publish.outcome == 'success' }}
       image: ${{ steps.publish.outputs.image }}
       commit: ${{ steps.plan.outputs.commit }}
       timestamp: ${{ steps.source.outputs.timestamp }}
       go_image: ${{ steps.go.outputs.image }}
     env:
+      IMAGE_TAG: ${{ inputs.pomerium_commit }}
       IMAGE: ghcr.io/fogandfrog/pomerium
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -102,12 +106,13 @@ jobs:
         uses: ./.github/actions/trivy-retry
       - name: Scan source before build execution
         if: steps.cache.outputs.exists != 'true'
-        run: trivy fs --scanners vuln --severity CRITICAL --exit-code 1 --ignorefile /dev/null envoy-source
+        id: audit
+        run: scripts/build-gate trivy reports/envoy-source.json fs envoy-source
       - name: Reclaim the disposable runner's unused tool cache
-        if: steps.cache.outputs.exists != 'true'
+        if: steps.audit.outputs.gate == 'pass'
         run: scripts/free-build-space
       - name: Compile custom Envoy from source with an Apache license stamp
-        if: steps.cache.outputs.exists != 'true'
+        if: steps.audit.outputs.gate == 'pass'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: envoy-source
@@ -121,7 +126,7 @@ jobs:
             org.opencontainers.image.licenses=Apache-2.0
             org.opencontainers.image.revision=${{ steps.plan.outputs.commit }}
       - name: Verify evaluated Envoy dependency and retain source notices
-        if: steps.cache.outputs.exists != 'true'
+        if: steps.audit.outputs.gate == 'pass'
         run: |
           set -euo pipefail
           id=$(docker create envoy-build:scan /envoy)
@@ -137,16 +142,18 @@ jobs:
             -e GOCACHE=/tmp/go-cache -e GOTOOLCHAIN=local "$GO_IMAGE" \
             go run ./sourceplan license /work/.cache/envoy > reports/envoy-license.json
       - name: Scan Envoy distribution
-        if: steps.cache.outputs.exists != 'true'
-        run: trivy image --image-src docker --scanners vuln --ignorefile /dev/null --severity CRITICAL --exit-code 1 envoy-build:scan
+        if: steps.audit.outputs.gate == 'pass'
+        id: distribution
+        run: scripts/build-gate trivy reports/envoy-image.json image --image-src docker envoy-build:scan
       - name: Login to GHCR after building
-        if: steps.cache.outputs.exists != 'true'
+        if: steps.distribution.outputs.gate == 'pass'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - name: Publish or reuse exact Envoy image digest
+        if: steps.cache.outputs.exists == 'true' || steps.distribution.outputs.gate == 'pass'
         id: publish
         env:
           TAG: ${{ steps.plan.outputs.tag }}

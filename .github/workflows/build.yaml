@@ -56,7 +56,7 @@ jobs:
 
   build:
     needs: [resolve, envoy]
-    if: needs.resolve.outputs.build == 'true'
+    if: needs.resolve.outputs.build == 'true' && needs.envoy.outputs.ready == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -88,12 +88,20 @@ jobs:
       - name: Enable registry backoff
         uses: ./.github/actions/trivy-retry
       - name: Audit dependencies before execution
-        run: |
-          trivy fs --scanners vuln --severity CRITICAL --exit-code 1 \
-            --ignorefile /dev/null --format json --output reports/source.json upstream
+        id: source
+        run: scripts/build-gate trivy reports/source.json fs upstream
       - name: Set up Buildx
+        if: steps.source.outputs.gate == 'pass'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - name: Audit UI dependencies
+        id: npm
+        if: steps.source.outputs.gate == 'pass'
+        run: |
+          docker buildx build --platform linux/amd64 --file Dockerfile --target npm-report \
+            --output type=local,dest=reports upstream
+          scripts/build-gate npm
       - name: Build and test
+        if: steps.npm.outputs.gate == 'pass'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: upstream
@@ -115,30 +123,44 @@ jobs:
             ENVOY_COMMIT=${{ needs.envoy.outputs.commit }}
             ENVOY_TIMESTAMP=${{ needs.envoy.outputs.timestamp }}
       - name: Verify the resulting binary
+        if: steps.npm.outputs.gate == 'pass'
         run: |
           docker run --rm --network none pomerium-build:scan --version | tee reports/version.txt
           grep -q 'Licensed under the terms of the Apache License 2.0' reports/version.txt
           grep -Eq 'envoy version .+ \(Apache-2.0\)' reports/version.txt
       - name: Scan the final image without exclusions
+        if: steps.npm.outputs.gate == 'pass'
         run: |
           trivy image --image-src docker --scanners vuln --list-all-pkgs --severity CRITICAL,HIGH,MEDIUM \
             --ignorefile /dev/null --format json --output reports/image.json pomerium-build:scan
           jq -e 'any(.Results[]; .Type == "gobinary" and any(.Packages[]; .Name == "stdlib"))' reports/image.json
       - name: Vulnerability gate
+        if: steps.npm.outputs.gate == 'pass'
+        id: image
         uses: fogandfrog/trivy-kev-epss-action@8ce910224fb3b7593f38b985092d7ef1762d2e6d # v1.0.0
         with:
+          fail: 'false'
           report: reports/image.json
           title: Independent Pomerium build
           output: reports/image-enriched.json
+      - name: Check publication verdict
+        if: steps.npm.outputs.gate == 'pass'
+        id: publication
+        env:
+          VERDICT: ${{ steps.image.outputs.gate }}
+        run: scripts/build-gate image "$VERDICT"
       - name: Generate SBOM
+        if: steps.publication.outputs.gate == 'pass'
         run: trivy image --image-src docker --format cyclonedx --output reports/sbom.cdx.json pomerium-build:scan
       - name: Login to GHCR
+        if: steps.publication.outputs.gate == 'pass'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - name: Publish immutable revision and convenience tag
+        if: steps.publication.outputs.gate == 'pass'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

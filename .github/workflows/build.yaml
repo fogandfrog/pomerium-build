@@ -103,6 +103,8 @@ jobs:
       - name: Build and test
         if: steps.npm.outputs.gate == 'pass'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        env:
+          DOCKER_BUILD_RECORD_RETENTION_DAYS: '3'
         with:
           context: upstream
           file: Dockerfile
@@ -184,6 +186,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
+          retention-days: 90
           name: pomerium-build-evidence
           path: reports/
           if-no-files-found: warn
